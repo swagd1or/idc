@@ -1,0 +1,150 @@
+// TpSystem's Media Hunter - Encontra todos os áudios MP3 da página
+// Como usar: Abra o console F12, cole e execute
+
+(function() {
+    console.log('%c[TpSystem] Iniciando varredura de mídia...', 'color: #00ff00; font-weight: bold');
+    
+    // Lista de extensões de áudio e vídeo
+    const extensions = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'mp4', 'webm', 'm3u8', 'flac', 'wma'];
+    
+    // Array pra guardar os achados
+    let mediaFiles = new Set();
+    
+    // 1. PROCURAR EM TAGS <AUDIO>, <VIDEO>, <SOURCE>
+    document.querySelectorAll('audio, video, source').forEach(el => {
+        const src = el.src || el.currentSrc;
+        if (src && src.trim() !== '') {
+            mediaFiles.add({
+                url: src,
+                type: 'tag',
+                name: src.split('/').pop() || 'unknown'
+            });
+        }
+    });
+    
+    // 2. CAÇAR LINKS COM EXTENSÕES DIRETAS
+    document.querySelectorAll('a[href]').forEach(el => {
+        const href = el.href;
+        const ext = href.split('.').pop().toLowerCase().split('?')[0];
+        if (extensions.includes(ext)) {
+            mediaFiles.add({
+                url: href,
+                type: 'direct-link',
+                name: href.split('/').pop().split('?')[0] || 'unknown'
+            });
+        }
+    });
+    
+    // 3. VARRER ARQUIVOS .M3U8 (HLS STREAMS)
+    document.querySelectorAll('link[href*=".m3u8"], script[src*=".m3u8"], source[src*=".m3u8"]').forEach(el => {
+        const src = el.href || el.src;
+        if (src && src.includes('.m3u8')) {
+            mediaFiles.add({
+                url: src,
+                type: 'hls-stream',
+                name: src.split('/').pop() || 'stream.m3u8'
+            });
+        }
+    });
+    
+    // 4. PROCURAR NO WINDOW OBJECT POR CONFIG DE PLAYER
+    if (window._player || window.videojs || window.jwplayer) {
+        console.log('%c[TpSystem] Player detectado! Tentando extrair...', 'color: #ff9900');
+        try {
+            // Tenta pegar do JW Player
+            if (window.jwplayer) {
+                const player = jwplayer();
+                if (player && player.getPlaylist) {
+                    player.getPlaylist().forEach(item => {
+                        if (item.file) {
+                            mediaFiles.add({
+                                url: item.file,
+                                type: 'jwplayer',
+                                name: item.title || item.file.split('/').pop()
+                            });
+                        }
+                    });
+                }
+            }
+        } catch(e) { /* silêncio */ }
+    }
+    
+    // 5. VARRER REQUESTS DA REDE (mais avançado - precisa de permissão)
+    if (window.performance && window.performance.getEntries) {
+        window.performance.getEntries().forEach(entry => {
+            if (entry.name && entry.name.match(/\.(mp3|mp4|webm|m3u8|ogg|wav|m4a|aac|flac)(\?|$)/i)) {
+                mediaFiles.add({
+                    url: entry.name,
+                    type: 'network-request',
+                    name: entry.name.split('/').pop().split('?')[0] || 'network-file'
+                });
+            }
+        });
+    }
+    
+    // 6. CONVERTER SET PRA ARRAY E REMOVER DUPLICATAS POR URL
+    const uniqueFiles = Array.from(mediaFiles).filter((file, index, self) => 
+        index === self.findIndex(f => f.url === file.url)
+    );
+    
+    // MOSTRAR RESULTADOS
+    console.log('%c[TpSystem] ENCONTRADOS: ' + uniqueFiles.length + ' arquivos', 'color: #00ff00; font-size: 14px');
+    
+    if (uniqueFiles.length === 0) {
+        console.log('%c[TpSystem] Nenhum arquivo de mídia encontrado direto.', 'color: #ff0000');
+        return;
+    }
+    
+    // CRIAR TABELA NO CONSOLE
+    console.table(uniqueFiles.map(f => ({
+        'Nome': f.name.substring(0, 40),
+        'Tipo': f.type,
+        'URL': f.url.substring(0, 60) + '...',
+        'Download': 'Clique no link abaixo'
+    })));
+    
+    // GERAR LINKS DE DOWNLOAD DIRETO
+    let html = '';
+    uniqueFiles.forEach((file, index) => {
+        html += `<div style="margin: 5px 0;">
+            <strong>${index+1}. ${file.name}</strong><br>
+            <a href="${file.url}" target="_blank" download style="color: #00ff00;">[DOWNLOAD DIRETO]</a>
+            <a href="${file.url}" target="_blank" style="color: #ff9900; margin-left: 10px;">[ABRIR LINK]</a>
+        </div>`;
+    });
+    
+    const style = `
+        position: fixed;
+        top: 10px;
+        right: 10px;
+        width: 500px;
+        max-height: 80vh;
+        overflow-y: auto;
+        background: #1a1a1a;
+        color: #fff;
+        padding: 15px;
+        border-radius: 8px;
+        border: 2px solid #00ff00;
+        z-index: 999999;
+        font-family: monospace;
+        font-size: 12px;
+        box-shadow: 0 0 20px rgba(0,255,0,0.3);
+    `;
+    
+    const div = document.createElement('div');
+    div.style.cssText = style;
+    div.innerHTML = `
+        <div style="display: flex; justify-content: space-between; margin-bottom: 15px;">
+            <span style="color: #00ff00; font-weight: bold;">🔊 TPSYSTEM MEDIA HUNTER</span>
+            <button onclick="this.parentElement.parentElement.remove()" style="background: none; border: none; color: red; cursor: pointer; font-size: 16px;">✖</button>
+        </div>
+        ${html}
+        <div style="margin-top: 15px; border-top: 1px solid #333; padding-top: 10px; color: #ff9900; text-align: center;">
+            Ctrl+Click nos links pra baixar direto | Total: ${uniqueFiles.length} arquivos
+        </div>
+    `;
+    
+    document.body.appendChild(div);
+    
+    console.log('%c[TpSystem] Interface criada! Só clicar nos links.', 'color: #00ff00');
+})();
